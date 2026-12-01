@@ -304,7 +304,8 @@ def main():
         finally:
             raise ShopifyError(exc, msg) from exc
     except Exception as exc:
-        raise ShopifyError(exc) from exc
+        # Keep the original message so the job error shows what actually failed
+        raise ShopifyError(exc, str(exc)) from exc
 
 if __name__ == "__main__":
     main()

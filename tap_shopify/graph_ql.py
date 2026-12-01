@@ -6,6 +6,59 @@ from tap_shopify.exceptions import RetryableAPIError
 import singer
 LOGGER = singer.get_logger()
 
+# Shopify's GraphQL Admin API reports its own server-side failures as an
+# `INTERNAL_SERVER_ERROR` code in the response body instead of a 5xx status
+# (https://shopify.dev/docs/api/usage/response-codes), so GraphQL.execute does
+# not raise for them. These are transient and should be retried like a 5xx.
+RETRYABLE_GRAPHQL_ERROR_CODES = frozenset(("INTERNAL_SERVER_ERROR",))
+INTERNAL_ERROR_MESSAGE_PREFIX = "Internal error"
+
+
+def format_graphql_errors(errors):
+    """Build a readable message from a GraphQL `errors` payload."""
+    if not isinstance(errors, list):
+        return str(errors)
+    messages = []
+    for error in errors:
+        if not isinstance(error, dict):
+            messages.append(str(error))
+            continue
+        message = error.get("message", str(error))
+        extensions = error.get("extensions") or {}
+        code = extensions.get("code")
+        request_id = extensions.get("requestId")
+        if code:
+            message = f"[{code}] {message}"
+        if request_id and request_id not in message:
+            message = f"{message} (Request ID: {request_id})"
+        messages.append(message)
+    return "; ".join(messages)
+
+
+def is_retryable_graphql_error(error):
+    if not isinstance(error, dict):
+        return False
+    code = (error.get("extensions") or {}).get("code")
+    if code in RETRYABLE_GRAPHQL_ERROR_CODES:
+        return True
+    return str(error.get("message", "")).startswith(INTERNAL_ERROR_MESSAGE_PREFIX)
+
+
+def raise_for_retryable_graphql_errors(result, context=None):
+    """Raise RetryableAPIError if a GraphQL response carries a Shopify internal error.
+
+    Non-retryable errors are left for the caller to handle.
+    """
+    errors = result.get("errors") if isinstance(result, dict) else None
+    if not isinstance(errors, list):
+        return
+    if any(is_retryable_graphql_error(error) for error in errors):
+        message = f"Shopify GraphQL internal error: {format_graphql_errors(errors)}"
+        if context:
+            message = f"{message} ({context})"
+        LOGGER.warning("%s -- backing off", message)
+        raise RetryableAPIError(message)
+
 class GraphQL:
     def __init__(self):
         self.endpoint = shopify.ShopifyResource.get_site() + "/graphql.json"

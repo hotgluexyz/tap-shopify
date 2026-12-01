@@ -7,7 +7,7 @@ from singer.utils import strftime, strptime_to_utc
 from tap_shopify.context import Context
 from tap_shopify.streams.base import (Stream,
                                       shopify_error_handling)
-from tap_shopify.graph_ql import GraphQL
+from tap_shopify.graph_ql import GraphQL, raise_for_retryable_graphql_errors
 
 LOGGER = singer.get_logger()
 
@@ -35,6 +35,7 @@ class IncomingItems(Stream):
             response = gql_client.execute(self.gql_query, dict(id=parent_object.admin_graphql_api_id))
         res = json.loads(response)
         shopify.ShopifyResource.activate_session(Context.shopify_rest_session)
+        raise_for_retryable_graphql_errors(res, context="incoming_items")
         if "error" in res:
             raise Exception(res)
         return res
