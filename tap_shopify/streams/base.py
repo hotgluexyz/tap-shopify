@@ -116,7 +116,11 @@ def retry_handler(details):
                 pass
         
         # Build error message
-        error_msg = f"{error_type} (HTTP {status_code}): {body_error}"
+        if status_code is None and body_error is None:
+            # e.g. RetryableAPIError raised for a GraphQL error found in the response body
+            error_msg = f"{error_type}: {exc}"
+        else:
+            error_msg = f"{error_type} (HTTP {status_code}): {body_error}"
     
     LOGGER.info("%s -- Retry attempt %d after %.2f seconds",
                 error_msg, details['tries'], round(elapsed, 2))
