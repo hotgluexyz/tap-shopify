@@ -1,3 +1,4 @@
+import datetime as real_datetime
 import json
 import unittest
 from unittest import mock
@@ -91,6 +92,26 @@ def fake_response(body):
     return response
 
 
+class FakeClock:
+    """Stands in for the `datetime` module used by backoff, moving time forward on every read.
+
+    Lets a test reach backoff's max_time (15 min) without actually waiting.
+    """
+
+    def __init__(self, step_seconds):
+        clock = self
+        self.current = real_datetime.datetime(2026, 1, 1)
+        self.step = real_datetime.timedelta(seconds=step_seconds)
+
+        class _Datetime:
+            @staticmethod
+            def now():
+                clock.current += clock.step
+                return clock.current
+
+        self.datetime = _Datetime
+
+
 def sent_variables(urlopen_call):
     request = urlopen_call.args[0]
     return json.loads(request.data.decode("utf-8"))["variables"]
@@ -160,6 +181,20 @@ class TestMarketPricesRetry(unittest.TestCase):
         # The retried request keeps the same cursor, so the sync resumes on the same page
         for call in mock_urlopen.call_args_list:
             self.assertEqual(sent_variables(call)["after"], "cursor-8")
+
+    def test_persistent_internal_error_retries_then_gives_up(self, mock_urlopen, *_):
+        """If Shopify keeps failing, back off several times and raise once MAX_TIME is reached."""
+        mock_urlopen.side_effect = lambda *args, **kwargs: fake_response(INTERNAL_ERROR_BODY)
+
+        with mock.patch("backoff._sync.datetime", FakeClock(step_seconds=60)):
+            with self.assertRaises(RetryableAPIError) as ctx:
+                self.stream.get_market_price_lists("gid://shopify/Market/1", "cursor-8")
+
+        self.assertGreater(mock_urlopen.call_count, 1)
+        message = str(ctx.exception)
+        self.assertIn("INTERNAL_SERVER_ERROR", message)
+        self.assertIn("c4f523a6-05d6-491d-b1be-714d405bf06a-1796055345", message)
+        self.assertIn("cursor-8", message)
 
     def test_non_retryable_error_is_raised_without_retry(self, mock_urlopen, *_):
         mock_urlopen.return_value = fake_response(ACCESS_DENIED_BODY)
