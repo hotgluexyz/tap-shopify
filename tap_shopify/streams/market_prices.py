@@ -9,11 +9,7 @@ import json
 from singer.utils import strftime
 from tap_shopify.context import Context
 from tap_shopify.streams.base import (Stream,shopify_error_handling)
-from tap_shopify.graph_ql import (
-    GraphQL,
-    format_graphql_errors,
-    raise_for_retryable_graphql_errors,
-)
+from tap_shopify.graph_ql import GraphQL, format_graphql_errors
 
 LOGGER = singer.get_logger()
 
@@ -99,10 +95,7 @@ class MarketPrices(Stream):
             response = gql_client.execute(self.market_prices_query, variables)
         
         result = json.loads(response)
-
-        raise_for_retryable_graphql_errors(
-            result, context=f"market {market_id}, cursor {cursor}")
-
+        
         if result.get("errors"):
             error_message = format_graphql_errors(result.get("errors"))
             LOGGER.error(f"Error fetching prices for market {market_id}: {error_message}")

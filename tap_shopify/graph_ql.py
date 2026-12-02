@@ -8,8 +8,8 @@ LOGGER = singer.get_logger()
 
 # Shopify's GraphQL Admin API reports its own server-side failures as an
 # `INTERNAL_SERVER_ERROR` code in the response body instead of a 5xx status
-# (https://shopify.dev/docs/api/usage/response-codes), so GraphQL.execute does
-# not raise for them. These are transient and should be retried like a 5xx.
+# (https://shopify.dev/docs/api/usage/response-codes), so the HTTP request
+# itself succeeds. These are transient and should be retried like a 5xx.
 RETRYABLE_GRAPHQL_ERROR_CODES = frozenset(("INTERNAL_SERVER_ERROR",))
 INTERNAL_ERROR_MESSAGE_PREFIX = "Internal error"
 
@@ -59,6 +59,19 @@ def raise_for_retryable_graphql_errors(result, context=None):
         LOGGER.warning("%s -- backing off", message)
         raise RetryableAPIError(message)
 
+
+def raise_for_retryable_graphql_body(body, variables=None):
+    """Check a raw GraphQL response body for Shopify internal errors.
+
+    Bodies that are not JSON are left for the caller to handle, as before.
+    """
+    try:
+        result = json.loads(body)
+    except ValueError:
+        return
+    context = f"variables: {json.dumps(variables)}" if variables else None
+    raise_for_retryable_graphql_errors(result, context=context)
+
 class GraphQL:
     def __init__(self):
         self.endpoint = shopify.ShopifyResource.get_site() + "/graphql.json"
@@ -80,7 +93,7 @@ class GraphQL:
 
         try:
             response = urllib.request.urlopen(req)
-            return response.read().decode("utf-8")
+            body = response.read().decode("utf-8")
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code >= 500:
                 LOGGER.info("Received %s -- backing off", e.code)
@@ -90,13 +103,17 @@ class GraphQL:
             raise RetryableAPIError(e)
         except ConnectionResetError as e:
             raise RetryableAPIError(e)
+        # Shopify reports internal errors in the body of a successful request
+        raise_for_retryable_graphql_body(body, variables)
+        return body
 
     @staticmethod
     def execute_with_context(endpoint, headers, query, variables=None, operation_name=None):
         """
         Execute a GraphQL request using pre-fetched endpoint and headers.
         Thread-safe: does not read or modify the global Shopify session.
-        Raises RetryableAPIError for 429, 5xx, URLError, ConnectionResetError.
+        Raises RetryableAPIError for 429, 5xx, URLError, ConnectionResetError
+        and Shopify internal errors reported in the response body.
         Returns the response body as a string.
         """
         default_headers = {"Accept": "application/json", "Content-Type": "application/json"}
@@ -106,7 +123,7 @@ class GraphQL:
         req = urllib.request.Request(endpoint, json.dumps(data).encode("utf-8"), merged)
         try:
             response = urllib.request.urlopen(req)
-            return response.read().decode("utf-8")
+            body = response.read().decode("utf-8")
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code >= 500:
                 LOGGER.info("Received %s -- backing off", e.code)
@@ -116,3 +133,6 @@ class GraphQL:
             raise RetryableAPIError(e)
         except ConnectionResetError as e:
             raise RetryableAPIError(e)
+        # Shopify reports internal errors in the body of a successful request
+        raise_for_retryable_graphql_body(body, variables)
+        return body

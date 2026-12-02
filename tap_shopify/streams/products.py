@@ -11,7 +11,7 @@ from singer.utils import strftime
 from tap_shopify.streams.compatibility.product_compatibility import ProductCompatibility
 from tap_shopify.streams.compatibility.metafield_compatibility import MetafieldCompatibility
 from tap_shopify.streams.compatibility.product_category_compatibility import ProductCategoryCompatibility
-from tap_shopify.graph_ql import GraphQL, raise_for_retryable_graphql_errors
+from tap_shopify.graph_ql import GraphQL
 
 
 LOGGER = singer.get_logger()
@@ -451,7 +451,6 @@ class Products(Stream):
         response = gql_client.execute(query, variables)
         result = json.loads(response)
         shopify.ShopifyResource.activate_session(Context.shopify_rest_session)
-        raise_for_retryable_graphql_errors(result, context=self.name)
         if result.get("errors"):
             raise Exception(result['errors'])
         return result
@@ -529,7 +528,6 @@ class Products(Stream):
                 LOGGER.info("GraphQL throttled, waiting 2s before retry (%s/%s)", attempt + 1, max_throttle_retries)
                 time.sleep(2)
                 continue
-            raise_for_retryable_graphql_errors(result, context=self.name)
             raise Exception(result["errors"])
 
     def get_product_variants(self, product_id, variants_cursor=None, graphql_context=None):

@@ -9,7 +9,7 @@ import json
 from singer.utils import strftime
 from tap_shopify.context import Context
 from tap_shopify.streams.base import (Stream,shopify_error_handling)
-from tap_shopify.graph_ql import GraphQL, raise_for_retryable_graphql_errors
+from tap_shopify.graph_ql import GraphQL
 
 LOGGER = singer.get_logger()
 
@@ -35,9 +35,7 @@ class Markets(Stream):
         gql_client = GraphQL()
         with HiddenPrints():
             response = gql_client.execute(self.gql_query, dict(first=self.results_per_page))
-        result = json.loads(response)
-        raise_for_retryable_graphql_errors(result, context="markets")
-        return result
+        return json.loads(response)
 
     @shopify_error_handling
     def get_region_details(self, market_region_countries_ids):
@@ -59,7 +57,6 @@ class Markets(Stream):
             response = gql_client.execute(region_query, {'ids': market_region_countries_ids})
         
         region_data = json.loads(response)
-        raise_for_retryable_graphql_errors(region_data, context="market regions")
         
         # Extract relevant data from response
         if region_data.get('data', {}).get('nodes'):
