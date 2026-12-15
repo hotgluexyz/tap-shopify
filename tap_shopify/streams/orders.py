@@ -26,15 +26,15 @@ class Orders(Stream):
 
     def get_objects(self):
         """
-        Use Link-header pagination for Orders instead of since_id.
+        Use Link-header pagination for Orders and transactions' parent orders.
 
         Orders were returned with IDs out of order, causing the ID-order checks
-        in the since_id pagination to fail. It now follow Shopify's next-page
+        in the since_id pagination to fail. We now follow Shopify's next-page
         link, so pagination no longer depends on the order of the IDs.
         
-        Other streams that reuse the Orders class keep using since_id.
+        Other parent scans that reuse the Orders class keep using since_id.
         """
-        if self.name != "orders":
+        if self.name not in ("orders", "transaction_orders"):
             yield from super().get_objects()
             return
 
